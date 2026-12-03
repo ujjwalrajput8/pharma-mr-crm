@@ -28,7 +28,7 @@ import {
   AppointmentRescheduleDialog,
   type ReschedulePayload,
 } from '@/components/appointments/AppointmentRescheduleDialog';
-import { VisitCompleteDialog } from '@/components/appointments/VisitCompleteDialog';
+import { LogVisitDialog } from '@/components/visits/LogVisitDialog';
 import { VisitDetailsDialog } from '@/components/appointments/VisitDetailsDialog';
 import {
   DashboardCalendar,
@@ -49,10 +49,9 @@ import { cn } from '@/utils/cn';
 import { useToast } from '@/components/ui/Toast';
 import { getApiErrorMessage } from '@/api/client';
 import { useAuth } from '@/store/AuthContext';
-import { appointmentsApi, type Appointment, type CompleteAppointmentPayload } from '@/services/appointments.service';
+import { appointmentsApi, type Appointment } from '@/services/appointments.service';
 import { dashboardApi } from '@/services/dashboard.service';
 import { doctorsApi } from '@/services/doctors.service';
-import { medicinesApi } from '@/services/medicines.service';
 import { visitsApi, type Visit } from '@/services/visits.service';
 
 const adminCards: Array<{ key: string; label: string; to: string; icon: typeof Users }> = [
@@ -76,7 +75,7 @@ const mrCards: Array<{ key: string; label: string; to: string; icon: typeof User
   { key: 'pendingFollowUps', label: 'Pending Follow-ups', to: '/visits', icon: ClipboardList },
   { key: 'assignedDoctors', label: 'Doctors Assigned', to: '/doctors', icon: Stethoscope },
   { key: 'samplesRemaining', label: 'Samples Remaining', to: '/distributions', icon: Package },
-  { key: 'attendanceToday', label: 'Attendance', to: '/attendance', icon: Users },
+  { key: 'attendanceToday', label: 'Attendance', to: '/attendance-leave?tab=overview', icon: Users },
   { key: 'monthlyPerformance', label: 'Monthly Performance', to: '/reports', icon: ClipboardList },
   { key: 'pendingAppointments', label: 'Pending Appointments', to: '/appointments', icon: CalendarDays },
 ];
@@ -112,7 +111,7 @@ export function DashboardPage() {
   });
   const visitsQuery = useQuery({
     queryKey: ['visits', 'calendar'],
-    queryFn: () => visitsApi.list(),
+    queryFn: () => visitsApi.list({ limit: 100 }).then((page) => page.items),
     enabled: calendarOpen,
   });
   const doctorsQuery = useQuery({
@@ -124,11 +123,6 @@ export function DashboardPage() {
     queryKey: ['appointments', 'assignable-mrs'],
     queryFn: () => appointmentsApi.listAssignableMrs(),
     enabled: createOpen && canAssignMr,
-  });
-  const medicinesQuery = useQuery({
-    queryKey: ['medicines'],
-    queryFn: () => medicinesApi.list(),
-    enabled: Boolean(completeFor),
   });
 
   const createMutation = useMutation({
@@ -177,22 +171,6 @@ export function DashboardPage() {
     onError: (err) => toast.error('Cancel failed', getApiErrorMessage(err)),
   });
 
-  const completeMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: number; payload: CompleteAppointmentPayload }) =>
-      appointmentsApi.complete(id, payload),
-    onSuccess: async () => {
-      setCompleteFor(null);
-      setSelectedAppointment(null);
-      toast.success('Visit logged', 'Stock updated for any samples distributed');
-      await queryClient.invalidateQueries({ queryKey: ['appointments'] });
-      await queryClient.invalidateQueries({ queryKey: ['visits'] });
-      await queryClient.invalidateQueries({ queryKey: ['medicines'] });
-      await queryClient.invalidateQueries({ queryKey: ['stock'] });
-      await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    },
-    onError: (err) => toast.error('Visit save failed', getApiErrorMessage(err)),
-  });
-
   const cards = user?.role === 'ADMIN' || user?.role === 'MANAGER' ? adminCards : mrCards;
   const values = summaryQuery.data?.cards ?? {};
 
@@ -236,7 +214,7 @@ export function DashboardPage() {
 
       <NeedsAttention />
 
-      <UpcomingOccasions />
+      {can('occasions:view') ? <UpcomingOccasions /> : null}
 
       {/* Quick actions — icon tiles, permission-gated */}
       <section aria-label="Quick actions">
@@ -247,7 +225,7 @@ export function DashboardPage() {
           <QuickAction onClick={() => setCalendarOpen(true)} icon={CalendarDays} label="View Calendar" />
           {can('myday:own') ? <QuickAction to="/my-day" icon={Sun} label="My Day" /> : null}
           {can('approvals:team') ? (
-            <QuickAction to="/approvals" icon={Inbox} label="Approvals" />
+            <QuickAction to="/attendance-leave?tab=approvals" icon={Inbox} label="Approvals" />
           ) : null}
           {canAny(['tour-plan:own', 'tour-plan:manage']) ? (
             <QuickAction to="/tour-plan" icon={MapIcon} label="Tour Plan" />
@@ -255,7 +233,7 @@ export function DashboardPage() {
           {can('mystock:own') ? <QuickAction to="/my-stock" icon={Package} label="My Stock" /> : null}
           {can('ledger:view') ? <QuickAction to="/ledger" icon={BookOpen} label="Ledger" /> : null}
           {can('leaves:own') ? (
-            <QuickAction to="/leave" icon={CalendarCheck2} label="Apply Leave" />
+            <QuickAction to="/attendance-leave?tab=leave" icon={CalendarCheck2} label="Apply Leave" />
           ) : null}
           {canAny(['expenses:own', 'expenses:manage']) ? (
             <QuickAction to="/expenses" icon={Wallet} label="New Expense" />
@@ -481,15 +459,10 @@ export function DashboardPage() {
         onClose={() => setSelectedVisit(null)}
       />
 
-      <VisitCompleteDialog
-        open={Boolean(completeFor)}
-        appointment={completeFor}
-        medicines={medicinesQuery.data ?? []}
-        submitting={completeMutation.isPending}
+      <LogVisitDialog
+        mode={completeFor ? { kind: 'appointment', appointment: completeFor } : null}
         onClose={() => setCompleteFor(null)}
-        onSubmit={(payload) =>
-          completeFor && completeMutation.mutate({ id: completeFor.id, payload })
-        }
+        onSaved={() => setSelectedAppointment(null)}
       />
     </div>
   );

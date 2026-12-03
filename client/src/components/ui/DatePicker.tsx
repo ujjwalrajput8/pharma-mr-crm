@@ -5,6 +5,7 @@ import { format, addDays } from 'date-fns';
 import { cn } from '@/utils/cn';
 import { parseIsoDate, toIsoDate } from '@/utils/datetime';
 import { fieldControlClass, fieldLabelClass } from '@/components/ui/formStyles';
+import { useFloatingPanel } from '@/hooks/useFloatingPanel';
 import 'react-day-picker/style.css';
 
 interface DatePickerProps {
@@ -17,6 +18,9 @@ interface DatePickerProps {
   placeholder?: string;
   /** Birthdays / anniversaries: month + year dropdowns over past years, no Today/Tomorrow presets. */
   pastDates?: boolean;
+  /** Earliest / latest selectable day (YYYY-MM-DD). Days outside are disabled. */
+  min?: string;
+  max?: string;
 }
 
 const PAST_START_MONTH = new Date(1940, 0, 1);
@@ -30,11 +34,20 @@ export function DatePicker({
   className,
   placeholder = 'Select date',
   pastDates = false,
+  min,
+  max,
 }: DatePickerProps) {
+  const inRange = (iso: string) => (!min || iso >= min) && (!max || iso <= max);
+  const minDate = min ? parseIsoDate(min) : undefined;
+  const maxDate = max ? parseIsoDate(max) : undefined;
+  const outOfRange = [...(minDate ? [{ before: minDate }] : []), ...(maxDate ? [{ after: maxDate }] : [])];
   const id = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(value);
   const rootRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFloatingPanel(open, fieldRef, panelRef, { align: 'end' });
   const selected = useMemo(() => parseIsoDate(value), [value]);
 
   useEffect(() => {
@@ -55,16 +68,17 @@ export function DatePicker({
       onChange('');
       return;
     }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && parseIsoDate(iso)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && parseIsoDate(iso) && inRange(iso)) {
       onChange(iso);
       return;
     }
     setTyped(value);
   }
 
+  const presetIso = (offsetDays: number) => toIsoDate(addDays(new Date(), offsetDays));
   function handleSelectPreset(offsetDays: number) {
-    const targetDate = addDays(new Date(), offsetDays);
-    const iso = toIsoDate(targetDate);
+    const iso = presetIso(offsetDays);
+    if (!inRange(iso)) return;
     onChange(iso);
     setTyped(iso);
     setOpen(false);
@@ -76,7 +90,7 @@ export function DatePicker({
         {label}
         {required ? <span className="text-[var(--color-danger)] font-bold">*</span> : null}
       </label>
-      <div className="relative mt-1.5">
+      <div ref={fieldRef} className="relative mt-1.5">
         <input
           id={id}
           disabled={disabled}
@@ -124,7 +138,7 @@ export function DatePicker({
         </div>
       </div>
       {open ? (
-        <div className="absolute left-0 sm:left-auto right-0 z-50 mt-1.5 w-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-lg)] animate-scale-in">
+        <div ref={panelRef} data-testid="calendar-panel" className="fixed z-50 w-max rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[var(--shadow-lg)] animate-scale-in">
           {/* Quick preset chips */}
           <div
             className={cn(
@@ -132,32 +146,40 @@ export function DatePicker({
               pastDates && 'hidden',
             )}
           >
-            <button
-              type="button"
-              className="rounded-full bg-[var(--color-primary-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-primary)] transition hover:bg-[var(--color-primary)] hover:text-white"
-              onClick={() => handleSelectPreset(0)}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              className="rounded-full bg-[var(--color-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] border border-[var(--color-border)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
-              onClick={() => handleSelectPreset(1)}
-            >
-              Tomorrow
-            </button>
-            <button
-              type="button"
-              className="rounded-full bg-[var(--color-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] border border-[var(--color-border)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
-              onClick={() => handleSelectPreset(7)}
-            >
-              +1 Week
-            </button>
+            {inRange(presetIso(0)) ? (
+              <button
+                type="button"
+                className="rounded-full bg-[var(--color-primary-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-primary)] transition hover:bg-[var(--color-primary)] hover:text-white"
+                onClick={() => handleSelectPreset(0)}
+              >
+                Today
+              </button>
+            ) : null}
+            {inRange(presetIso(1)) ? (
+              <button
+                type="button"
+                className="rounded-full bg-[var(--color-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] border border-[var(--color-border)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                onClick={() => handleSelectPreset(1)}
+              >
+                Tomorrow
+              </button>
+            ) : null}
+            {inRange(presetIso(7)) ? (
+              <button
+                type="button"
+                className="rounded-full bg-[var(--color-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] border border-[var(--color-border)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                onClick={() => handleSelectPreset(7)}
+              >
+                +1 Week
+              </button>
+            ) : null}
           </div>
 
           <DayPicker
             mode="single"
             selected={selected}
+            disabled={outOfRange}
+            {...(maxDate && !pastDates ? { endMonth: maxDate } : {})}
             {...(pastDates
               ? {
                   captionLayout: 'dropdown' as const,

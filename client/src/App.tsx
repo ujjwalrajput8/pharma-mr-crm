@@ -13,30 +13,30 @@ import { DoctorDetailPage } from '@/pages/DoctorDetailPage';
 import { StoresPage } from '@/pages/StoresPage';
 import { MedicinesPage } from '@/pages/MedicinesPage';
 import { MedicineDetailPage } from '@/pages/MedicineDetailPage';
-import { AppointmentsPage } from '@/pages/AppointmentsPage';
 import { VisitsPage } from '@/pages/VisitsPage';
+import { useAuth } from '@/store/AuthContext';
 import { StockPage } from '@/pages/StockPage';
 import { DistributionsPage } from '@/pages/DistributionsPage';
 import { MedicineIssuesPage } from '@/pages/MedicineIssuesPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { SalesPage } from '@/pages/SalesPage';
-import { AttendancePage } from '@/pages/AttendancePage';
+import { AttendanceLeavePage } from '@/pages/AttendanceLeavePage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { AuditLogsPage } from '@/pages/AuditLogsPage';
 import { MyDayPage } from '@/pages/MyDayPage';
-import { ApprovalsPage } from '@/pages/ApprovalsPage';
 import { TourPlanPage } from '@/pages/TourPlanPage';
 import { MyStockPage } from '@/pages/MyStockPage';
 import { LedgerPage } from '@/pages/LedgerPage';
 import { ManagerPermissionsPage } from '@/pages/ManagerPermissionsPage';
-import { LeavePage } from '@/pages/LeavePage';
-import { LeavePolicyPage } from '@/pages/LeavePolicyPage';
-import { HolidaysPage } from '@/pages/HolidaysPage';
 import { EmployeesPage } from '@/pages/EmployeesPage';
 import { TerritoriesPage } from '@/pages/TerritoriesPage';
 import { ExpensesPage } from '@/pages/ExpensesPage';
 import { EmployeeProfilePage } from '@/pages/EmployeeProfilePage';
 import { OccasionsPage } from '@/pages/OccasionsPage';
+import { MslListPage } from '@/pages/MslListPage';
+import { MslRequestsPage } from '@/pages/MslRequestsPage';
+import { MyApprovalsPage } from '@/pages/MyApprovalsPage';
+import { StockistStatementPage } from '@/pages/StockistStatementPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,6 +46,12 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+/** MR home is Today (decision #7); everyone else lands on the Dashboard. */
+function HomeRedirect() {
+  const { role, can } = useAuth();
+  return <Navigate to={role === 'MR' && can('myday:own') ? '/my-day' : '/dashboard'} replace />;
+}
 
 export default function App() {
   return (
@@ -60,7 +66,7 @@ export default function App() {
 
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
-                <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route index element={<HomeRedirect />} />
 
                 <Route
                   path="/dashboard"
@@ -74,7 +80,7 @@ export default function App() {
                 <Route
                   path="/occasions"
                   element={
-                    <RequirePermission permissions={['dashboard:view']}>
+                    <RequirePermission permissions={['occasions:view']}>
                       <OccasionsPage />
                     </RequirePermission>
                   }
@@ -89,14 +95,23 @@ export default function App() {
                   }
                 />
 
+                {/* Attendance, leave, approvals, holidays and leave policy — one module, tabs in the URL. */}
                 <Route
-                  path="/approvals"
+                  path="/attendance-leave"
                   element={
-                    <RequirePermission permissions={['approvals:team']}>
-                      <ApprovalsPage />
+                    <RequirePermission
+                      permissions={['attendance:own', 'attendance:manage', 'leaves:own', 'leaves:manage']}
+                    >
+                      <AttendanceLeavePage />
                     </RequirePermission>
                   }
                 />
+                {/* Old addresses (bookmarks, saved notifications) keep working. */}
+                <Route path="/approvals" element={<Navigate to="/attendance-leave?tab=approvals" replace />} />
+                <Route path="/attendance" element={<Navigate to="/attendance-leave?tab=attendance" replace />} />
+                <Route path="/leave" element={<Navigate to="/attendance-leave?tab=leave" replace />} />
+                <Route path="/holidays" element={<Navigate to="/attendance-leave?tab=holidays" replace />} />
+                <Route path="/leave-policy" element={<Navigate to="/attendance-leave?tab=policy" replace />} />
 
                 <Route
                   path="/tour-plan"
@@ -126,15 +141,6 @@ export default function App() {
                 />
 
                 <Route
-                  path="/leave"
-                  element={
-                    <RequirePermission permissions={['leaves:own', 'leaves:manage']}>
-                      <LeavePage />
-                    </RequirePermission>
-                  }
-                />
-
-                <Route
                   path="/employees"
                   element={
                     <RequirePermission permissions={['employees:view']}>
@@ -148,24 +154,6 @@ export default function App() {
                   element={
                     <RequirePermission permissions={['employees:view', 'profile:own']}>
                       <EmployeeProfilePage />
-                    </RequirePermission>
-                  }
-                />
-
-                <Route
-                  path="/holidays"
-                  element={
-                    <RequirePermission permissions={['holidays:manage']}>
-                      <HolidaysPage />
-                    </RequirePermission>
-                  }
-                />
-
-                <Route
-                  path="/leave-policy"
-                  element={
-                    <RequirePermission permissions={['leave-types:manage']}>
-                      <LeavePolicyPage />
                     </RequirePermission>
                   }
                 />
@@ -214,6 +202,38 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/msl-requests"
+                  element={
+                    <RequirePermission permissions={['msl-requests:own', 'msl-requests:manage']}>
+                      <MslRequestsPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/stockist-statement"
+                  element={
+                    <RequirePermission permissions={['stockist-statement:own', 'stockist-statement:manage']}>
+                      <StockistStatementPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/my-approvals"
+                  element={
+                    <RequirePermission permissions={['approvals:own']}>
+                      <MyApprovalsPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/msl"
+                  element={
+                    <RequirePermission permissions={['doctors:own']}>
+                      <MslListPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
                   path="/doctors/:id"
                   element={
                     <RequirePermission permissions={['doctors:manage', 'doctors:own']}>
@@ -248,19 +268,13 @@ export default function App() {
                   }
                 />
 
-                <Route
-                  path="/appointments"
-                  element={
-                    <RequirePermission permissions={['appointments:manage', 'appointments:own']}>
-                      <AppointmentsPage />
-                    </RequirePermission>
-                  }
-                />
+                {/* Old address — Appointments is a tab of Visits & Appointments now. */}
+                <Route path="/appointments" element={<Navigate to="/visits?tab=appointments" replace />} />
 
                 <Route
                   path="/visits"
                   element={
-                    <RequirePermission permissions={['visits:manage', 'visits:own']}>
+                    <RequirePermission permissions={['visits:manage', 'visits:own', 'chemist-visits:own', 'stockist-visits:own', 'appointments:manage', 'appointments:own']}>
                       <VisitsPage />
                     </RequirePermission>
                   }
@@ -293,14 +307,6 @@ export default function App() {
                   }
                 />
 
-                <Route
-                  path="/attendance"
-                  element={
-                    <RequirePermission permissions={['attendance:manage', 'attendance:own']}>
-                      <AttendancePage />
-                    </RequirePermission>
-                  }
-                />
 
                 <Route
                   path="/stock"

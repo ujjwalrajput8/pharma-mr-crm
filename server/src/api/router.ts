@@ -19,6 +19,8 @@ import leavesRoutes from '../routes/leaves.routes';
 import ledgerRoutes from '../routes/ledger.routes';
 import medicineIssuesRoutes from '../routes/medicine-issues.routes';
 import medicinesRoutes from '../routes/medicines.routes';
+import mslRequestsRoutes from '../routes/msl-requests.routes';
+import myApprovalsRoutes from '../routes/my-approvals.routes';
 import myDayRoutes from '../routes/my-day.routes';
 import notificationsRoutes from '../routes/notifications.routes';
 import permissionsRoutes from '../routes/permissions.routes';
@@ -26,6 +28,7 @@ import reportsRoutes from '../routes/reports.routes';
 import salesRoutes from '../routes/sales.routes';
 import settingsRoutes from '../routes/settings.routes';
 import stockRoutes from '../routes/stock.routes';
+import stockistStatementsRoutes from '../routes/stockist-statements.routes';
 import storesRoutes from '../routes/stores.routes';
 import targetsRoutes from '../routes/targets.routes';
 import territoriesRoutes from '../routes/territories.routes';
@@ -64,6 +67,9 @@ export function createApiRouter(): Router {
     ['tour-plans', tourPlansRoutes],
     ['my-day', myDayRoutes],
     ['stores', storesRoutes],
+    ['msl-requests', mslRequestsRoutes],
+    ['my-approvals', myApprovalsRoutes],
+    ['stockist-statements', stockistStatementsRoutes],
     ['medicines', medicinesRoutes],
     ['appointments', appointmentsRoutes],
     ['visits', visitsRoutes],

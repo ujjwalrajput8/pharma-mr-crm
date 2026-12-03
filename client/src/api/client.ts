@@ -58,8 +58,10 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<ApiError>) => {
     const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+    // Here a 401 means "wrong current password", not an expired session — show it, don't refresh.
+    const wrongPassword = original?.url?.endsWith('/auth/change-password');
 
-    if (error.response?.status === 401 && original && !original._retry) {
+    if (error.response?.status === 401 && original && !original._retry && !wrongPassword) {
       original._retry = true;
       refreshPromise ??= refreshAccessToken().finally(() => {
         refreshPromise = null;
@@ -86,4 +88,14 @@ export function getApiErrorMessage(error: unknown, fallback = 'Something went wr
   }
   if (error instanceof Error) return error.message;
   return fallback;
+}
+
+/** The details of a failed request (e.g. what a doctor move would change). */
+export function getApiErrorDetails<T = unknown>(error: unknown): T | undefined {
+  if (axios.isAxiosError<ApiError>(error)) return error.response?.data?.details as T | undefined;
+  return undefined;
+}
+
+export function getApiStatus(error: unknown): number | undefined {
+  return axios.isAxiosError(error) ? error.response?.status : undefined;
 }
