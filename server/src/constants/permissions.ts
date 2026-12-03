@@ -5,7 +5,9 @@
 
 export const PERMISSION_CATALOG = [
   { key: 'dashboard:view', label: 'Dashboard', group: 'Overview' },
+  { key: 'occasions:view', label: 'Birthdays & anniversaries', group: 'Overview' },
   { key: 'myday:own', label: 'My Day (field)', group: 'Field' },
+  { key: 'approvals:own', label: 'My approval status', group: 'Field' },
   { key: 'approvals:team', label: 'Approvals inbox', group: 'Field' },
   { key: 'attendance:own', label: 'Own attendance check-in', group: 'Field' },
   { key: 'attendance:manage', label: 'Manage team attendance', group: 'Field' },
@@ -15,9 +17,12 @@ export const PERMISSION_CATALOG = [
   { key: 'appointments:manage', label: 'Team appointments', group: 'Field' },
   { key: 'visits:own', label: 'Own visits / DCR', group: 'Field' },
   { key: 'visits:manage', label: 'Team visits', group: 'Field' },
+  { key: 'chemist-visits:own', label: 'Own chemist calls (DCR)', group: 'Field' },
+  { key: 'stockist-visits:own', label: 'Own stockist calls (DCR)', group: 'Field' },
   { key: 'leaves:own', label: 'Apply / view own leave', group: 'People' },
   { key: 'leaves:manage', label: 'Approve team leave', group: 'People' },
   { key: 'employees:view', label: 'Employee directory & profiles', group: 'People' },
+  { key: 'holidays:view', label: 'Holiday calendar (view)', group: 'People' },
   { key: 'holidays:manage', label: 'Holiday calendar', group: 'People' },
   { key: 'leave-types:manage', label: 'Leave policy (types & quota)', group: 'People' },
   { key: 'expenses:own', label: 'Own expense claims (TA/DA)', group: 'Field' },
@@ -26,6 +31,10 @@ export const PERMISSION_CATALOG = [
   { key: 'doctors:manage', label: 'Manage doctors', group: 'Masters' },
   { key: 'territories:manage', label: 'Territories (HQ / beats)', group: 'Masters' },
   { key: 'stores:manage', label: 'Chemists / stores', group: 'Masters' },
+  { key: 'msl-requests:own', label: 'MSL add / remove requests', group: 'Masters' },
+  { key: 'msl-requests:manage', label: 'Approve MSL requests', group: 'Masters' },
+  { key: 'stockist-statement:own', label: 'Stockist statements (enter)', group: 'Commercial' },
+  { key: 'stockist-statement:manage', label: 'Stockist statements (team, correct)', group: 'Commercial' },
   { key: 'medicines:manage', label: 'Products', group: 'Masters' },
   { key: 'batches:manage', label: 'Batches', group: 'Masters' },
   { key: 'mystock:own', label: 'My stock', group: 'Stock' },
@@ -51,16 +60,22 @@ export type PermissionKey = (typeof PERMISSION_CATALOG)[number]['key'];
 /** Default Manager permissions (Admin can customize per manager). */
 export const DEFAULT_MANAGER_PERMISSIONS: readonly PermissionKey[] = [
   'dashboard:view',
+  'occasions:view',
+  'holidays:view',
   'myday:own',
   'approvals:team',
   'doctors:manage',
   'doctors:own',
   'stores:manage',
+  'msl-requests:manage',
+  'stockist-statement:manage',
   'medicines:manage',
   'appointments:manage',
   'appointments:own',
   'visits:manage',
   'visits:own',
+  'chemist-visits:own',
+  'stockist-visits:own',
   'tour-plan:manage',
   'tour-plan:own',
   'distributions:manage',
@@ -83,10 +98,14 @@ export const DEFAULT_MANAGER_PERMISSIONS: readonly PermissionKey[] = [
 
 export const DEFAULT_MR_PERMISSIONS: readonly PermissionKey[] = [
   'dashboard:view',
+  'occasions:view',
+  'holidays:view',
   'myday:own',
   'doctors:own',
   'appointments:own',
   'visits:own',
+  'chemist-visits:own',
+  'stockist-visits:own',
   'tour-plan:own',
   'distributions:own',
   'medicine-issues:own',
@@ -96,6 +115,9 @@ export const DEFAULT_MR_PERMISSIONS: readonly PermissionKey[] = [
   'attendance:own',
   'leaves:own',
   'expenses:own',
+  'msl-requests:own',
+  'approvals:own',
+  'stockist-statement:own',
   'profile:own',
 ];
 
@@ -108,5 +130,35 @@ export const DEFAULT_ADMIN_PERMISSIONS: readonly PermissionKey[] = PERMISSION_CA
     k !== 'attendance:own' &&
     k !== 'mystock:own' &&
     k !== 'leaves:own' &&
-    k !== 'expenses:own',
+    k !== 'expenses:own' &&
+    k !== 'msl-requests:own' &&
+    k !== 'approvals:own' &&
+    k !== 'stockist-statement:own',
 );
+
+/**
+ * The MR menu switches Admin turns on / off for every MR (Manager & MR Access → MRs),
+ * grouped like the MR menu. Each switch is the permission behind that menu item;
+ * MR permissions outside this list always follow the role defaults.
+ */
+export const MR_ACCESS_ITEMS = [
+  { key: 'myday:own', label: 'Today', section: 'Dashboard' },
+  { key: 'occasions:view', label: 'Birthdays & Anniversaries', section: 'Dashboard' },
+  { key: 'tour-plan:own', label: 'Monthly Tour Program', section: 'Submit' },
+  { key: 'visits:own', label: 'DCR · Doctor visit', section: 'Submit' },
+  { key: 'chemist-visits:own', label: 'DCR · Chemist visit', section: 'Submit' },
+  { key: 'stockist-visits:own', label: 'DCR · Stockist visit', section: 'Submit' },
+  { key: 'appointments:own', label: 'Appointments', section: 'Submit' },
+  { key: 'expenses:own', label: 'Expense', section: 'Submit' },
+  { key: 'leaves:own', label: 'Leave & leave balance', section: 'Submit' },
+  { key: 'attendance:own', label: 'Attendance', section: 'Submit' },
+  { key: 'stockist-statement:own', label: 'Monthly / Quarterly / Yearly', section: 'Stockist Statement' },
+  { key: 'sales:own', label: 'Sales', section: 'View' },
+  { key: 'doctors:own', label: 'MSL List', section: 'View' },
+  { key: 'reports:own', label: 'DCR Report', section: 'View' },
+  { key: 'holidays:view', label: 'Holiday', section: 'View' },
+  { key: 'msl-requests:own', label: 'Doctor / Chemist / Stockist add & remove', section: 'MSL Management' },
+  { key: 'approvals:own', label: 'Status of my requests', section: 'Approval' },
+  { key: 'mystock:own', label: 'My Stock', section: 'Stock' },
+  { key: 'distributions:own', label: 'Sample Given', section: 'Stock' },
+] as const satisfies readonly { key: PermissionKey; label: string; section: string }[];

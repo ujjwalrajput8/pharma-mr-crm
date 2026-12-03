@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, FileSpreadsheet, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { BadgeCheck, CalendarHeart, ClipboardPlus, Eye, FileSpreadsheet, MapPin, Pencil, Phone, Plus, Star, Trash2, UserRoundCog } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getApiErrorMessage } from '@/api/client';
@@ -7,8 +7,17 @@ import { Button } from '@/components/ui/Button';
 import { DataTable, TablePagination, TableToolbar, Td } from '@/components/ui/DataTable';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { DoctorImportDialog } from '@/components/doctors/DoctorImportDialog';
-import { Input, Select, Textarea } from '@/components/ui/Field';
-import { Modal } from '@/components/ui/Modal';
+import { AssignDoctorsDialog } from '@/components/assignment/AssignDoctorsDialog';
+import { MoveConfirmDialog } from '@/components/assignment/MoveConfirmDialog';
+import { movesFromError } from '@/components/assignment/moves';
+import { MrPicker } from '@/components/assignment/MrPicker';
+import { BulkVisitDialog } from '@/components/visits/BulkVisitDialog';
+import { LogVisitDialog, type LogVisitMode } from '@/components/visits/LogVisitDialog';
+import type { AssignmentMove } from '@/services/doctors.service';
+import { Input, Textarea } from '@/components/ui/Field';
+import { FormSection, Modal } from '@/components/ui/Modal';
+import { ChoiceChips, FormFull, FormGrid } from '@/components/ui/FormKit';
+import { useDiscardGuard } from '@/hooks/useDiscardGuard';
 import { Alert, Badge, Card, EmptyState, PageHeader } from '@/components/ui/Page';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
@@ -94,6 +103,13 @@ const TOOLBAR_SELECT =
 export function DoctorsPage() {
   const { can } = useAuth();
   const isAdmin = can('doctors:manage');
+  // Anyone who logs visits can pick doctors and log straight away — no appointment needed.
+  const canLog = can('visits:own') || can('visits:manage');
+  const canSelect = isAdmin || canLog;
+  const [logMode, setLogMode] = useState<LogVisitMode | null>(null);
+  const [bulkIds, setBulkIds] = useState<number[] | null>(null);
+  const [assignIds, setAssignIds] = useState<number[] | null>(null);
+  const [pendingMove, setPendingMove] = useState<{ moves: AssignmentMove[]; id: number; payload: Parameters<typeof doctorsApi.update>[1] } | null>(null);
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -108,7 +124,6 @@ export function DoctorsPage() {
   const [mrFilter, setMrFilter] = useState('all');
   /** Doctors ticked for a bulk MR assignment. */
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [bulkMrId, setBulkMrId] = useState('');
 
   const doctorsQuery = useQuery({
     queryKey: ['doctors'],
@@ -140,20 +155,6 @@ export function DoctorsPage() {
     enabled: isAdmin,
   });
 
-  const bulkAssignMutation = useMutation({
-    mutationFn: (mrId: number | null) => doctorsApi.assignMr([...selected], mrId),
-    onSuccess: async (result) => {
-      toast.success(
-        result.mr
-          ? `${result.doctors} doctor${result.doctors === 1 ? '' : 's'} assigned to ${result.mr.fullName}`
-          : `${result.doctors} doctor${result.doctors === 1 ? '' : 's'} unassigned`,
-      );
-      setSelected(new Set());
-      setBulkMrId('');
-      await queryClient.invalidateQueries({ queryKey: ['doctors'] });
-    },
-    onError: (err) => toast.error('Could not assign', getApiErrorMessage(err)),
-  });
 
   function toggleSelected(id: number): void {
     setSelected((prev) => {
@@ -173,6 +174,7 @@ export function DoctorsPage() {
       setForm(emptyForm);
       setOpen(false);
       setError(null);
+      toast.success('Doctor added');
       await queryClient.invalidateQueries({ queryKey: ['doctors'] });
       await queryClient.invalidateQueries({ queryKey: ['occasions'] });
     },
@@ -190,7 +192,15 @@ export function DoctorsPage() {
       await queryClient.invalidateQueries({ queryKey: ['doctors'] });
       await queryClient.invalidateQueries({ queryKey: ['occasions'] });
     },
-    onError: (err) => setError(getApiErrorMessage(err)),
+    onError: (err, vars) => {
+      // A move to another MR needs a yes first (D15) — show what changes.
+      const moves = movesFromError(err);
+      if (moves) {
+        setPendingMove({ moves, id: vars.id, payload: vars.payload });
+        return;
+      }
+      setError(getApiErrorMessage(err));
+    },
   });
 
   /** Flips the star at once; rolls back if the server says no. */
@@ -228,19 +238,29 @@ export function DoctorsPage() {
   function openCreate(): void {
     setEditing(null);
     setForm(emptyForm);
+    setError(null);
+    setFormTouched(false);
     setOpen(true);
   }
 
   function openEdit(doctor: Doctor): void {
     setEditing(doctor);
     setForm(toForm(doctor));
+    setError(null);
+    setFormTouched(false);
     setOpen(true);
   }
 
   function closeModal(): void {
     setOpen(false);
     setEditing(null);
+    setError(null);
   }
+  const [formTouched, setFormTouched] = useState(false);
+  const discard = useDiscardGuard(formTouched && open, () => {
+    setFormTouched(false);
+    closeModal();
+  });
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -283,7 +303,7 @@ export function DoctorsPage() {
         }
       />
 
-      {error ? <Alert message={error} /> : null}
+      {error && !open ? <Alert message={error} /> : null}
 
       <Card>
         <TableToolbar
@@ -312,7 +332,7 @@ export function DoctorsPage() {
             ) : null
           }
         />
-        {isAdmin && table.allRows.length > 0 ? (
+        {canSelect && table.allRows.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)]/50 px-4 py-2.5">
             <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-[var(--color-ink)]">
               <input
@@ -327,49 +347,43 @@ export function DoctorsPage() {
             </label>
             {selected.size > 0 ? (
               <>
-                <select
-                  aria-label="MR to assign"
-                  value={bulkMrId}
-                  onChange={(e) => setBulkMrId(e.target.value)}
-                  className={TOOLBAR_SELECT}
-                >
-                  <option value="">Choose MR…</option>
-                  {mrsQuery.data?.map((mr) => (
-                    <option key={mr.id} value={String(mr.id)}>
-                      {mr.fullName}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  size="sm"
-                  disabled={!bulkMrId}
-                  loading={bulkAssignMutation.isPending}
-                  onClick={() => bulkAssignMutation.mutate(Number(bulkMrId))}
-                >
-                  Assign
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={bulkAssignMutation.isPending}
-                  onClick={() => bulkAssignMutation.mutate(null)}
-                >
-                  Unassign
-                </Button>
+                {canLog ? (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const ids = [...selected];
+                      if (ids.length === 1) {
+                        const doctor = table.allRows.find((row) => row.id === ids[0]);
+                        if (doctor) setLogMode({ kind: 'direct', doctor: { ...doctor, assignedMr: doctor.assignedMrs[0] ?? null } });
+                      } else {
+                        setBulkIds(ids);
+                      }
+                    }}
+                  >
+                    <ClipboardPlus size={13} />
+                    {selected.size === 1 ? 'Log visit' : `Log visits (${selected.size})`}
+                  </Button>
+                ) : null}
+                {isAdmin ? (
+                  <Button size="sm" variant="secondary" onClick={() => setAssignIds([...selected])}>
+                    <UserRoundCog size={13} />
+                    Assign MR
+                  </Button>
+                ) : null}
                 <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                   Clear
                 </Button>
               </>
             ) : (
               <span className="text-xs text-[var(--color-muted)]">
-                Tick doctors to give them to an MR in one go.
+                {isAdmin ? 'Tick doctors to log visits or give them to an MR.' : 'Tick doctors to log visits — one or many at once.'}
               </span>
             )}
           </div>
         ) : null}
         <DataTable
           columns={[
-            ...(isAdmin ? [{ key: 'select', label: '', className: 'w-px' }] : []),
+            ...(canSelect ? [{ key: 'select', label: '', className: 'w-px' }] : []),
             { key: 'favorite', label: 'Fav', className: 'w-px text-center' },
             // Same headings, same order, as the company MSL sheet.
             { key: 'mslNo', label: 'MYMSL NO', sortable: true },
@@ -407,7 +421,7 @@ export function DoctorsPage() {
               key={doctor.id}
               className="border-b border-[var(--color-border)] transition-colors last:border-0 hover:bg-[var(--color-bg)]/60"
             >
-              {isAdmin ? (
+              {canSelect ? (
                 <Td className="w-px">
                   <input
                     type="checkbox"
@@ -486,6 +500,17 @@ export function DoctorsPage() {
                   >
                     <Eye size={14} />
                   </Button>
+                  {canLog ? (
+                    <Button
+                      size="icon-sm"
+                      variant="soft"
+                      aria-label={`Log visit for ${doctor.fullName}`}
+                      title="Log visit"
+                      onClick={() => setLogMode({ kind: 'direct', doctor: { ...doctor, assignedMr: doctor.assignedMrs[0] ?? null } })}
+                    >
+                      <ClipboardPlus size={14} />
+                    </Button>
+                  ) : null}
                   {isAdmin ? (
                     <>
                       <Button
@@ -528,8 +553,9 @@ export function DoctorsPage() {
 
       <Modal
         open={open}
-        onClose={closeModal}
+        onClose={discard.request}
         title={editing ? 'Edit Doctor' : 'Add Doctor'}
+        error={error}
         description={
           editing
             ? "Update the doctor's MSL details, contact and personal occasions."
@@ -538,73 +564,22 @@ export function DoctorsPage() {
         className="max-w-2xl"
         footer={
           <>
-            <Button variant="secondary" onClick={closeModal}>
+            <Button variant="secondary" onClick={discard.request} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" form="create-doctor-form" loading={saving}>
+            <Button type="submit" form="create-doctor-form" loading={saving} disabled={saving}>
               {saving ? 'Saving…' : editing ? 'Save Changes' : 'Register Doctor'}
             </Button>
           </>
         }
       >
-        <form id="create-doctor-form" className="space-y-4" onSubmit={onSubmit}>
-          <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/60 p-4 space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)] flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-[var(--color-primary)]" />
-              MSL Details
-            </h4>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                label="MSL No"
-                value={editing?.mslNo ?? 'Assigned on save'}
-                hint="Given by the system (JL-001, JL-002 …)"
-                readOnly
-                disabled
-              />
-              <Input
-                label="MSL Class"
-                placeholder="A / B / C"
-                list="doctor-msl-class-options"
-                value={form.mslClass}
-                onChange={(e) => setForm((prev) => ({ ...prev, mslClass: e.target.value }))}
-              />
-              <datalist id="doctor-msl-class-options">
-                {MSL_CLASS_OPTIONS.map((option) => (
-                  <option key={option} value={option} />
-                ))}
-              </datalist>
-              <Input
-                label="Area"
-                placeholder="e.g. Boring Road"
-                value={form.area}
-                onChange={(e) => setForm((prev) => ({ ...prev, area: e.target.value }))}
-              />
-              <Select
-                label="HQ / EX"
-                value={form.areaType}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, areaType: e.target.value as DoctorAreaType | '' }))
-                }
-              >
-                <option value="">Not set</option>
-                {(Object.keys(DOCTOR_AREA_TYPE_LABEL) as DoctorAreaType[]).map((type) => (
-                  <option key={type} value={type}>
-                    {DOCTOR_AREA_TYPE_LABEL[type]}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/60 p-4 space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)] flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-teal-500" />
-              Doctor Profile & Contact
-            </h4>
-            <div className="grid gap-3 sm:grid-cols-2">
+        <form id="create-doctor-form" className="space-y-6" onSubmit={onSubmit} onChange={() => setFormTouched(true)}>
+          <FormSection title="Basic information" subtitle="Name, speciality and MSL class" icon={BadgeCheck}>
+            <FormGrid>
               <Input
                 label="Doctor's Name"
                 required
+                maxLength={150}
                 placeholder="Dr. Rajesh Sharma"
                 value={form.fullName}
                 onChange={(e) => setForm((prev) => ({ ...prev, fullName: e.target.value }))}
@@ -615,8 +590,31 @@ export function DoctorsPage() {
                 value={form.specialization}
                 onChange={(e) => setForm((prev) => ({ ...prev, specialization: e.target.value }))}
               />
+              <ChoiceChips
+                label="MSL Class"
+                options={MSL_CLASS_OPTIONS.map((value) => ({ value, label: `Class ${value}` }))}
+                value={form.mslClass}
+                allowClear
+                onChange={(value) => {
+                  setFormTouched(true);
+                  setForm((prev) => ({ ...prev, mslClass: value }));
+                }}
+              />
+              <Input
+                label="MSL No"
+                value={editing?.mslNo ?? 'Assigned on save'}
+                hint="Given by the system (JL-001, JL-002 …)"
+                readOnly
+                disabled
+              />
+            </FormGrid>
+          </FormSection>
+
+          <FormSection title="Contact details" subtitle="How the MR reaches the doctor" icon={Phone}>
+            <FormGrid>
               <Input
                 label="Mobile No"
+                inputMode="tel"
                 placeholder="98765 43210"
                 value={form.phone}
                 onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
@@ -628,64 +626,84 @@ export function DoctorsPage() {
                 value={form.email}
                 onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
               />
-              <Textarea
-                label="Address"
-                className="sm:col-span-2"
-                rows={2}
-                placeholder="Clinic / residence address"
-                value={form.address}
-                onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
-              />
-            </div>
-          </div>
+            </FormGrid>
+          </FormSection>
 
-          <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/60 p-4 space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)] flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-pink-500" />
-              Birthday & Anniversary
-            </h4>
-            <div className="grid gap-3 sm:grid-cols-2">
+          <FormSection title="Area & address" subtitle="Shown on every visit form and doctor picker" icon={MapPin}>
+            <FormGrid>
+              <Input
+                label="Area"
+                placeholder="e.g. Boring Road"
+                value={form.area}
+                onChange={(e) => setForm((prev) => ({ ...prev, area: e.target.value }))}
+              />
+              <ChoiceChips
+                label="HQ / EX"
+                options={(Object.keys(DOCTOR_AREA_TYPE_LABEL) as DoctorAreaType[]).map((type) => ({ value: type, label: DOCTOR_AREA_TYPE_LABEL[type] }))}
+                value={form.areaType}
+                allowClear
+                onChange={(value) => {
+                  setFormTouched(true);
+                  setForm((prev) => ({ ...prev, areaType: value as DoctorAreaType | '' }));
+                }}
+              />
+              <FormFull>
+                <Textarea
+                  label="Address"
+                  rows={2}
+                  maxLength={500}
+                  placeholder="Clinic / residence address"
+                  hint={`${form.address.length} / 500`}
+                  value={form.address}
+                  onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
+                />
+              </FormFull>
+            </FormGrid>
+          </FormSection>
+
+          <FormSection title="Occasions" subtitle="For birthday and anniversary reminders" icon={CalendarHeart}>
+            <FormGrid>
               <DatePicker
                 label="Birthday"
                 pastDates
                 placeholder="YYYY-MM-DD"
                 value={form.birthday}
-                onChange={(value) => setForm((prev) => ({ ...prev, birthday: value }))}
+                onChange={(value) => {
+                  setFormTouched(true);
+                  setForm((prev) => ({ ...prev, birthday: value }));
+                }}
               />
               <DatePicker
                 label="Anniversary"
                 pastDates
                 placeholder="YYYY-MM-DD"
                 value={form.anniversary}
-                onChange={(value) => setForm((prev) => ({ ...prev, anniversary: value }))}
+                onChange={(value) => {
+                  setFormTouched(true);
+                  setForm((prev) => ({ ...prev, anniversary: value }));
+                }}
               />
-            </div>
-          </div>
+            </FormGrid>
+          </FormSection>
 
-          <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/60 p-4 space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-ink)] flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              MR Assignment
-            </h4>
-            <Select
-              label="Assign Field Representative (MR)"
-              value={form.mrId ?? ''}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  mrId: e.target.value ? Number(e.target.value) : undefined,
-                }))
-              }
-            >
-              <option value="">Unassigned (Open Pool)</option>
-              {mrsQuery.data?.map((mr) => (
-                <option key={mr.id} value={mr.id}>
-                  {mr.fullName} ({mr.email})
-                </option>
-              ))}
-            </Select>
-          </div>
+          <FormSection title="MR assignment" subtitle="One doctor, one MR. A move asks you to confirm." icon={UserRoundCog}>
+            <MrPicker
+              label="Field Representative (MR)"
+              variant="inline"
+              value={form.mrId ?? null}
+              current={editing ? (editing.assignedMrs[0] ?? null) : undefined}
+              allowUnassign
+              onChange={(id) => {
+                setFormTouched(true);
+                setForm((prev) => ({ ...prev, mrId: id ?? undefined }));
+              }}
+            />
+            {editing && (form.mrId ?? null) !== (editing.assignedMrs[0]?.id ?? null) && editing.assignedMrs[0] ? (
+              <p className="mt-2 text-[11px] text-[var(--color-muted)]">Saving asks you to confirm the move — history stays with {editing.assignedMrs[0].fullName}.</p>
+            ) : null}
+          </FormSection>
         </form>
+        {discard.dialog}
       </Modal>
 
       <DoctorImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
@@ -698,6 +716,19 @@ export function DoctorsPage() {
         loading={deleteMutation.isPending}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
+      <LogVisitDialog mode={logMode} onClose={() => setLogMode(null)} onSaved={() => setSelected(new Set())} />
+      <BulkVisitDialog doctorIds={bulkIds} onClose={() => { setBulkIds(null); setSelected(new Set()); }} />
+      <AssignDoctorsDialog doctorIds={assignIds} onClose={() => setAssignIds(null)} onDone={() => { setAssignIds(null); setSelected(new Set()); }} />
+      <MoveConfirmDialog
+        moves={pendingMove?.moves ?? null}
+        loading={updateMutation.isPending}
+        onCancel={() => setPendingMove(null)}
+        onConfirm={(note) => {
+          if (!pendingMove) return;
+          updateMutation.mutate({ id: pendingMove.id, payload: { ...pendingMove.payload, confirmMove: true, ...(note ? { note } : {}) } });
+          setPendingMove(null);
+        }}
       />
     </div>
   );
