@@ -38,6 +38,8 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 let refreshPromise: Promise<string | null> | null = null;
 
+const PUBLIC_PATHS = ['/login', '/reset-password'];
+
 async function refreshAccessToken(): Promise<string | null> {
   try {
     const response = await axios.post<ApiSuccess<{ accessToken: string }>>(
@@ -73,7 +75,9 @@ api.interceptors.response.use(
         return api(original);
       }
 
-      if (window.location.pathname !== '/login') {
+      // Public pages work without a session — a stale token must not bounce
+      // someone off a reset link to the login screen.
+      if (!PUBLIC_PATHS.includes(window.location.pathname)) {
         window.location.assign('/login');
       }
     }

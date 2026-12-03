@@ -227,6 +227,7 @@ export class AuthService {
   public async createResetRequest(
     dto: ResetRequestDto,
     actor: AuthUser,
+    requestOrigin?: string,
   ): Promise<{ resetUrl: string; expiresAt: string }> {
     const user = await this.users.findById(dto.userId);
     if (!user || user.deletedAt) throw new NotFoundError('User not found');
@@ -254,8 +255,14 @@ export class AuthService {
       // Audit must not block the reset.
     }
 
+    // The admin's own frontend (an allow-listed Origin) is the address that opens;
+    // corsOrigins[0] alone gave localhost in production when CORS_ORIGIN was unset.
+    const origin = requestOrigin?.trim().replace(/\/$/, '');
+    const trustedOrigin =
+      origin && this.config.corsOrigins.includes(origin) ? origin : '';
     const base =
       this.config.getString('CLIENT_URL', '').trim().replace(/\/$/, '') ||
+      trustedOrigin ||
       this.config.corsOrigins[0] ||
       'http://localhost:5173';
 

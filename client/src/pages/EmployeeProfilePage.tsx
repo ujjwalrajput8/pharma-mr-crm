@@ -64,6 +64,7 @@ import { GrantCompOffDialog } from '@/components/leave/GrantCompOffDialog';
 import { ATTENDANCE_STATUS_META, attendanceApi } from '@/services/attendance.service';
 import { LEAVE_STATUS_TONE, type LeaveStatus } from '@/services/leaves.service';
 import { authApi } from '@/services/auth.service';
+import { usersApi } from '@/services/users.service';
 import { filesApi, openStoredFile } from '@/services/files.service';
 import { USER_PHOTOS_QUERY_KEY } from '@/services/photos.service';
 import { formatDisplayDate } from '@/utils/datetime';
@@ -115,7 +116,7 @@ function tenureText(months: number | null): string {
 export function EmployeeProfilePage() {
   const { id } = useParams<{ id: string }>();
   const employeeId = Number(id);
-  const { user, can } = useAuth();
+  const { user, can, role } = useAuth();
   const canEdit = can('users:manage');
   const canGrantCompOff = can('leaves:manage');
   const queryClient = useQueryClient();
@@ -138,6 +139,8 @@ export function EmployeeProfilePage() {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetUrl, setResetUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [resetMode, setResetMode] = useState<'set' | 'link'>('set');
+  const [newPassword, setNewPassword] = useState({ next: '', confirm: '' });
 
   const isSelf = user?.id === employeeId;
 
@@ -263,6 +266,16 @@ export function EmployeeProfilePage() {
     onError: (err) => setError(getApiErrorMessage(err)),
   });
 
+  const setPasswordMutation = useMutation({
+    mutationFn: () => usersApi.resetPassword(employeeId, newPassword.next),
+    onSuccess: () => {
+      setResetOpen(false);
+      setNewPassword({ next: '', confirm: '' });
+      toast.success('Password updated', 'Share the new password with the employee — old sessions are signed out.');
+    },
+    onError: (err) => setError(getApiErrorMessage(err)),
+  });
+
   async function copyResetUrl(): Promise<void> {
     if (!resetUrl) return;
     try {
@@ -328,6 +341,11 @@ export function EmployeeProfilePage() {
 
   const monthAtt = profile.attendance.month;
   const yearAtt = profile.attendance.year;
+  // Typing a password directly is the Admin-only /users endpoint; admin accounts
+  // are not managed there, so those (and Managers with users:manage) get the link.
+  const canSetPassword = role === 'ADMIN' && profile.role !== 'ADMIN';
+  const passwordLongEnough = newPassword.next.length >= 8;
+  const passwordsMatch = newPassword.next.length > 0 && newPassword.next === newPassword.confirm;
   const paidBalances = profile.leave.balances.filter((b) => b.isPaid && !b.unlimited);
 
   return (
@@ -353,6 +371,9 @@ export function EmployeeProfilePage() {
                     setResetOpen(true);
                     setResetUrl(null);
                     setCopied(false);
+                    setError(null);
+                    setNewPassword({ next: '', confirm: '' });
+                    setResetMode(canSetPassword ? 'set' : 'link');
                   }}
                 >
                   <KeyRound size={15} />
@@ -987,7 +1008,11 @@ export function EmployeeProfilePage() {
         open={resetOpen}
         onClose={() => setResetOpen(false)}
         title={`Reset password — ${profile.fullName}?`}
-        description="Creates a single-use link valid for 60 minutes. Hand it to the employee over a trusted channel — it is shown only once."
+        description={
+          resetMode === 'set'
+            ? 'Type a new password and tell it to the employee. They can change it later from their profile.'
+            : 'Creates a single-use link valid for 60 minutes. Hand it to the employee over a trusted channel — it is shown only once.'
+        }
         icon={KeyRound}
         className="max-w-lg"
         footer={
@@ -997,7 +1022,79 @@ export function EmployeeProfilePage() {
         }
       >
         {error ? <Alert message={error} /> : null}
-        {resetUrl ? (
+        {canSetPassword ? (
+          <div className="mb-4 grid grid-cols-2 gap-1 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] p-1">
+            {(
+              [
+                ['set', 'Set new password'],
+                ['link', 'Send reset link'],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  setResetMode(mode);
+                  setError(null);
+                }}
+                className={
+                  resetMode === mode
+                    ? 'h-8 cursor-pointer rounded-[var(--radius-sm)] bg-[var(--color-surface)] text-xs font-semibold text-[var(--color-ink)] shadow-sm'
+                    : 'h-8 cursor-pointer rounded-[var(--radius-sm)] text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-ink)]'
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {canSetPassword && resetMode === 'set' ? (
+          <form
+            className="space-y-3.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setError(null);
+              if (passwordLongEnough && passwordsMatch) setPasswordMutation.mutate();
+            }}
+          >
+            <Input
+              label="New password"
+              type="password"
+              required
+              autoComplete="new-password"
+              value={newPassword.next}
+              onChange={(e) => setNewPassword((p) => ({ ...p, next: e.target.value }))}
+              error={
+                newPassword.next.length > 0 && !passwordLongEnough
+                  ? 'At least 8 characters'
+                  : null
+              }
+            />
+            <Input
+              label="Confirm new password"
+              type="password"
+              required
+              autoComplete="new-password"
+              value={newPassword.confirm}
+              onChange={(e) => setNewPassword((p) => ({ ...p, confirm: e.target.value }))}
+              error={
+                newPassword.confirm.length > 0 && !passwordsMatch ? 'Passwords do not match' : null
+              }
+            />
+            <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">
+              Works immediately and unlocks the account if it was locked. Every device{' '}
+              {profile.fullName} is signed in on is signed out.
+            </p>
+            <Button
+              type="submit"
+              loading={setPasswordMutation.isPending}
+              disabled={!passwordLongEnough || !passwordsMatch}
+            >
+              <KeyRound size={14} />
+              Set password
+            </Button>
+          </form>
+        ) : resetUrl ? (
           <div className="space-y-2.5">
             <label className="block text-xs font-semibold text-[var(--color-muted)]">
               Reset URL

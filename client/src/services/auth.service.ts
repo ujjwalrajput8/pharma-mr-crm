@@ -41,7 +41,20 @@ export const authApi = {
       '/auth/reset-requests',
       { userId },
     );
-    return data.data;
+    // The admin is on the real frontend right now, so its origin is the one that
+    // opens — the server's guess can be localhost when CLIENT_URL is unset.
+    let token: string | null = null;
+    try {
+      token = new URL(data.data.resetUrl).searchParams.get('token');
+    } catch {
+      token = null;
+    }
+    return {
+      ...data.data,
+      resetUrl: token
+        ? `${window.location.origin}/reset-password?token=${token}`
+        : data.data.resetUrl,
+    };
   },
 
   /** Public: redeem a reset link (?token=... on /reset-password). */

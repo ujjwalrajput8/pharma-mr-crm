@@ -61,8 +61,10 @@ export default function App() {
           <Routes>
             <Route element={<GuestRoute />}>
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/reset-password" element={<ResetPasswordPage />} />
             </Route>
+            {/* Open whether or not this browser is signed in (admin tests it, or an
+                old session is still around) — the token alone authorises it. */}
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
 
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>

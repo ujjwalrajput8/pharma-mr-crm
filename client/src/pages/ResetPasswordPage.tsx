@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Check, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { authApi } from '@/services/auth.service';
 import { getApiErrorMessage } from '@/api/client';
+import { useAuth } from '@/store/AuthContext';
 
 /** Mirrors the server DTO so feedback is instant. */
 const RULES: Array<{ label: string; test: (value: string) => boolean }> = [
@@ -16,6 +17,7 @@ const RULES: Array<{ label: string; test: (value: string) => boolean }> = [
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
+  const { isAuthenticated } = useAuth();
 
   const [form, setForm] = useState({ next: '', confirm: '' });
   const [error, setError] = useState<string | null>(null);
@@ -67,11 +69,13 @@ export function ResetPasswordPage() {
         </div>
 
         {done ? (
+          // Signed in here already (e.g. the admin testing the link): /login would
+          // bounce straight back to the app, so say where the button really goes.
           <Link
-            to="/login"
+            to={isAuthenticated ? '/' : '/login'}
             className="mt-2 flex h-11 w-full items-center justify-center rounded-xl bg-[#0d5c56] px-4 text-sm font-bold text-white shadow-md transition-all hover:bg-[#0a4a45]"
           >
-            Go to sign in
+            {isAuthenticated ? 'Back to the app' : 'Go to sign in'}
           </Link>
         ) : !token ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs font-medium text-amber-800">

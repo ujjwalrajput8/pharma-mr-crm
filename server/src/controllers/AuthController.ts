@@ -107,6 +107,7 @@ export class AuthController {
     const result = await this.authService.createResetRequest(
       req.body as ResetRequestDto,
       req.user,
+      req.get('origin'),
     );
     ApiResponse.success(res, result, 'Reset link generated');
   };

@@ -256,8 +256,25 @@ export class UserService {
   ): Promise<PublicUser> {
     await this.requireFieldUser(id);
     const passwordHash = await this.passwords.hash(dto.password);
-    const user = await this.users.update(id, { passwordHash, updatedBy: actorId });
+    // A locked-out employee is usually why the admin is here — unlock with it.
+    const user = await this.users.update(id, {
+      passwordHash,
+      failedLoginCount: 0,
+      lockedUntil: null,
+      updatedBy: actorId,
+    });
     await this.refreshTokens.revokeAllForUser(id);
+    try {
+      await this.audits.log({
+        userId: actorId,
+        action: 'PASSWORD_SET_BY_ADMIN',
+        entity: 'User',
+        entityId: String(id),
+        metadata: { email: user.email },
+      });
+    } catch {
+      // Audit must not block the reset.
+    }
     return this.toPublic(user);
   }
 
